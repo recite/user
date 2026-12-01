@@ -61,15 +61,15 @@ Find Random Repos → Analyze Imports → Count Package Usage → Update Statist
 
 | Rank | Library | Count |
 |------|---------|-------|
-| 1 | numpy | 64024 |
-| 2 | matplotlib | 20835 |
-| 3 | torch | 20827 |
-| 4 | pandas | 19276 |
-| 5 | cv2 | 13994 |
-| 6 | django | 12920 |
-| 7 | sklearn | 10913 |
-| 8 | utils | 10288 |
-| 9 | tensorflow | 10141 |
-| 10 | requests | 9931 |
+| 1 | numpy | 64058 |
+| 2 | matplotlib | 20842 |
+| 3 | torch | 20833 |
+| 4 | pandas | 19299 |
+| 5 | cv2 | 14001 |
+| 6 | django | 12924 |
+| 7 | sklearn | 10921 |
+| 8 | utils | 10291 |
+| 9 | tensorflow | 10143 |
+| 10 | requests | 9938 |
 
-*Last updated: 2026-11-01 04:32:39 UTC*
+*Last updated: 2026-12-01 14:24:46 UTC*
