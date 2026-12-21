@@ -1,4 +1,4 @@
-## user: estimate how often a Python library is used in a public GitHub repository
+# user: estimate how often a Python library is used in a public GitHub repository
 
 Estimate how frequently Python packages are imported across public GitHub repositories.
 
