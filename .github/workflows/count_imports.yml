@@ -1,103 +1,69 @@
-# .github/workflows/analyze_python_repos.yml
-name: Analyze Python Repositories
+name: Python import counts
 
 on:
+  pull_request:
+  push:
   workflow_dispatch:
   schedule:
     - cron: '0 0 1 * *'
 
+permissions:
+  contents: read
+
 jobs:
-  analyze:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 360  # 6 hour timeout (GitHub Actions limit)
-    
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: '3.12'
-      
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install requests
-      
-      - name: Download previous data
-        run: |
-          mkdir -p data
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: python -m pip install black isort flake8
+      - run: make lint check
 
-          if curl -s -f -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-             "https://api.github.com/repos/${{ github.repository }}/actions/artifacts" | \
-             grep -q "data-archive"; then
-            echo "Downloading previous data archive"
-            ARTIFACT_ID=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-                         "https://api.github.com/repos/${{ github.repository }}/actions/artifacts" | \
-                         jq -r '.artifacts[] | select(.name=="data-archive") | .id' | head -n 1)
-
-            curl -L -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-                 -o artifact.zip \
-                 "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip"
-            unzip -o artifact.zip -d data/
-            rm artifact.zip
-
-            if [ -f data/imports.jsonl.tar.gz ]; then
-              echo "Decompressing imports.jsonl.tar.gz"
-              tar -xzf data/imports.jsonl.tar.gz -C data/
-            fi
-          else
-            echo "No previous data archive found"
-          fi
-      
-      - name: Run analysis
+  collect:
+    needs: check
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    concurrency: monthly-import-collection
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: python -m scripts.main --count 50 --max-files 5
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+      - run: make build check
+      - name: Save the verified snapshot
         run: |
-          python scripts/main.py \
-            --repos-file data/repos.jsonl \
-            --imports-file data/imports.jsonl \
-            --processed-file data/processed_repos.txt \
-            --repos-to-find 50 \
-            --repos-to-process 50 \
-            --min-stars 1 \
-            --language python \
-            --max-files 5
-      
-      - name: Generate library statistics
-        run: |
-          python scripts/count_libs.py data/imports.jsonl -o data/library_counts.csv
-          python scripts/generate_dashboard_data.py --csv data/library_counts.csv --processed data/processed_repos.txt --output data
-
-      - name: Compress imports.jsonl
-        run: |
-          if [ -f data/imports.jsonl ]; then
-            tar -czf data/imports.jsonl.tar.gz -C data imports.jsonl
-            rm data/imports.jsonl
-          fi
-      
-      - name: Update README with top libraries
-        run: |
-          # Update README.md with top 10 libraries
-          python scripts/update_readme.py --csv data/library_counts.csv --readme README.md --top 10
-      
-      - name: Archive data
-        uses: actions/upload-artifact@v4
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/scans.jsonl data/library_counts.csv docs/data/dashboard.json README.md
+          git commit -m "Update monthly Python import counts"
+          git push origin HEAD:main
+      # A push using GITHUB_TOKEN does not trigger a Pages build.
+      - run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Preserve the scan log if publishing fails
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: data-archive
-          path: data/
-      
-      - name: Commit and push results
-        run: |
-          git config --global user.name "GitHub Actions Bot"
-          git config --global user.email "actions@github.com"
-          
-          # Only commit if there are changes
-          if git status -s | grep -q "data/" || git status -s | grep -q "README.md"; then
-            git add data/ README.md
-            git commit -m "Update repository analysis data and README [skip ci]"
-            git push
-          else
-            echo "No changes to commit"
-          fi
+          name: scan-log
+          path: data/scans.jsonl
+          retention-days: 14

@@ -1,155 +1,62 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Python Package Usage Statistics</title>
-    <link rel="stylesheet" href="style.css">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.dataTables.min.css">
-    <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
-    <script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rankings · Python imports</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
 </head>
 <body>
-    <nav>
-        <div class="nav-container">
-            <div class="nav-brand">
-                <h1>Python Package Usage</h1>
-                <span class="tagline">Analyzing package imports across GitHub</span>
-            </div>
-            <div class="nav-links">
-                <a href="index.html" class="active">Dashboard</a>
-                <a href="methodology.html">Methodology</a>
-                <a href="package.html">Badges</a>
-                <a href="https://github.com/recite/user" target="_blank" class="github-link">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
-                    </svg>
-                </a>
-                <button id="theme-toggle" aria-label="Toggle theme">🌙</button>
-            </div>
-        </div>
+  <header>
+    <nav aria-label="Main">
+      <a class="brand" href="index.html"><svg viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6 8h16M6 14h12M6 20h7" stroke="white" stroke-width="3"/></svg>Python imports</a>
+      <a href="index.html" aria-current="page">Rankings</a>
+      <a href="methodology.html">Methodology</a>
+      <a href="package.html">Badges</a>
+      <a href="https://github.com/recite/user">GitHub ↗</a>
+      <button id="theme" aria-label="Toggle dark mode" title="Toggle dark mode">◐</button>
     </nav>
-
-    <main>
-        <section class="search-section">
-            <div class="search-container">
-                <h2>Search for a Package</h2>
-                <div class="search-box">
-                    <input type="text" id="package-search" placeholder="Enter package name (e.g., requests, numpy, django)..." autocomplete="off">
-                    <button id="search-btn" class="btn-primary">Search</button>
-                    <div id="search-suggestions" class="search-suggestions"></div>
-                </div>
-                <div id="search-results" class="search-results"></div>
-            </div>
-        </section>
-
-        <section class="stats-overview">
-            <div class="stat-card">
-                <h3>Repositories Analyzed</h3>
-                <p class="stat-value" id="repo-count">-</p>
-                <small>Random sample size</small>
-            </div>
-            <div class="stat-card">
-                <h3>Import Instances</h3>
-                <p class="stat-value" id="import-count">-</p>
-                <small>Total import statements analyzed</small>
-            </div>
-            <div class="stat-card">
-                <h3>Unique Packages</h3>
-                <p class="stat-value" id="package-count">-</p>
-                <small>Distinct libraries discovered</small>
-            </div>
-            <div class="stat-card">
-                <h3>Last Updated</h3>
-                <p class="stat-value" id="last-updated">-</p>
-                <small>Data refreshes every 6 hours</small>
-            </div>
-        </section>
-
-        <section class="chart-section">
-            <div class="chart-container">
-                <h2>Top 25 Python Packages</h2>
-                <div class="chart-controls">
-                    <label>
-                        Show top:
-                        <select id="chart-limit">
-                            <option value="10">10</option>
-                            <option value="25" selected>25</option>
-                            <option value="50">50</option>
-                            <option value="100">100</option>
-                        </select>
-                    </label>
-                    <button id="download-csv" class="btn-primary">Download CSV</button>
-                </div>
-                <canvas id="topPackagesChart"></canvas>
-            </div>
-        </section>
-
-        <section class="table-section">
-            <h2>All Packages</h2>
-            <div class="table-container">
-                <table id="packagesTable" class="display">
-                    <thead>
-                        <tr>
-                            <th>Rank</th>
-                            <th>Package</th>
-                            <th>Import Count</th>
-                            <th>Percentage</th>
-                        </tr>
-                    </thead>
-                    <tbody id="packages-tbody">
-                    </tbody>
-                </table>
-            </div>
-        </section>
-
-        <section class="insights-section">
-            <h2>Key Insights</h2>
-            <div class="insights-grid">
-                <div class="insight-card">
-                    <h3>AI/ML Dominance</h3>
-                    <p>Machine learning libraries like NumPy, PyTorch, and TensorFlow are among the most imported packages, reflecting Python's dominance in data science.</p>
-                </div>
-                <div class="insight-card">
-                    <h3>Web Frameworks</h3>
-                    <p>Django and Flask remain popular choices for web development, with Django showing particularly strong usage.</p>
-                </div>
-                <div class="insight-card">
-                    <h3>Data Processing</h3>
-                    <p>Pandas and NumPy form the backbone of data processing in Python, appearing in a significant percentage of repositories.</p>
-                </div>
-                <div class="insight-card">
-                    <h3>Visualization</h3>
-                    <p>Matplotlib remains the go-to visualization library, with strong adoption across scientific and data analysis projects.</p>
-                </div>
-            </div>
-        </section>
-
-        <section class="methodology-summary">
-            <h2>How We Collect Data</h2>
-            <p>We continuously analyze random Python repositories on GitHub to estimate package usage:</p>
-            <ul>
-                <li>Random sampling of repositories across different time periods</li>
-                <li>Analysis of Python import statements using AST parsing</li>
-                <li>Filtering of standard library imports</li>
-                <li>Automated updates every 6 hours via GitHub Actions</li>
-            </ul>
-            <a href="methodology.html" class="btn-secondary">Learn More →</a>
-        </section>
-    </main>
-
-    <footer>
-        <div class="footer-container">
-            <p>© 2025 Python Package Usage Statistics | Data updated automatically via GitHub Actions</p>
-            <p>
-                <a href="https://github.com/recite/user/issues">Report Issue</a> |
-                <a href="data/library_counts.csv">Raw Data</a>
-            </p>
-        </div>
-    </footer>
-
-    <script src="app.js"></script>
+  </header>
+  <main>
+    <noscript>Enable JavaScript to view the data or <a href="https://github.com/recite/user/blob/main/data/library_counts.csv">open the CSV</a>.</noscript>
+    <p id="status" role="status">Loading import counts…</p>
+    <section id="snapshot" hidden>
+      <div class="eyebrow" id="date"></div>
+      <h1>Python imports on GitHub</h1>
+      <p class="intro">Each repository counts once per import name, even if several files import it.</p>
+      <dl class="facts">
+        <div><dt>Repositories in the roster</dt><dd id="total"></dd></div>
+        <div><dt>With a recorded import</dt><dd id="covered"></dd></div>
+        <div><dt>Distinct import names</dt><dd id="names"></dd></div>
+      </dl>
+      <p class="note"><span id="coverage"></span> <a href="methodology.html">How to read these counts</a></p>
+      <div class="tools">
+      <form role="search" action="package.html">
+        <input type="search" name="package" id="query" placeholder="Find an import, e.g. pandas" aria-label="Find an import name" autocomplete="off" required>
+        <button type="submit" class="primary">Look up</button>
+      </form>
+        <button id="download">Download all (CSV) ↓</button>
+      </div>
+      <table>
+        <caption>Rank by number of repositories. Share is the percentage of the full roster.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Rank</th>
+            <th scope="col"><button data-sort="0">Import name</button></th>
+            <th scope="col" aria-sort="descending"><button data-sort="1">Repositories</button></th>
+            <th scope="col">Share</th>
+            <th scope="col"><button data-sort="2">Files</button></th>
+          </tr>
+        </thead>
+        <tbody id="rankings"></tbody>
+      </table>
+      <div class="pages">
+        <span id="matches" role="status"></span>
+        <label>Rows <select id="limit"><option>10</option><option selected>25</option><option>50</option><option>100</option></select></label>
+        <button id="prev">Previous</button><button id="next">Next</button>
+      </div>
+    </section>
+  </main>
 </body>
 </html>
