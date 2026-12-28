@@ -84,6 +84,8 @@ class Counts(unittest.TestCase):
         self.archive(("outside/repo", "file.py", "numpy"))
         with self.assertRaisesRegex(ValueError, "outside"):
             count_libraries(self.data)
+        with self.assertRaisesRegex(ValueError, "outside"):
+            verify(self.root)
 
     def test_attempts_and_genuine_zero(self):
         self.log(

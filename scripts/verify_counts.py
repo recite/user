@@ -54,6 +54,10 @@ def verify(root: Path) -> None:
             "INSERT INTO hits VALUES (?,?,?)",
             ((r["library"], r["repo"], r["file_path"]) for r in records),
         )
+    if db.execute(
+        "SELECT 1 FROM hits WHERE repo NOT IN (SELECT repo FROM roster) LIMIT 1"
+    ).fetchone():
+        raise ValueError("Import outside the historical roster")
     historical_unknown = db.execute(
         "SELECT COUNT(*) FROM roster WHERE repo NOT IN (SELECT repo FROM hits)"
     ).fetchone()[0]
