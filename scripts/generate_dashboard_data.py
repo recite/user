@@ -1,90 +1,92 @@
-#!/usr/bin/env python3
-"""
-Generate optimized dashboard data files for fast loading
-"""
-import os
-import json
-import csv
+"""Build all public outputs from one validated snapshot or check their contents."""
+
 import argparse
-from datetime import datetime
+import csv
+import io
+import json
+import os
+import tempfile
+from pathlib import Path
+
+from .count_libs import count_libraries
+
+ROOT = Path(__file__).resolve().parents[1]
+START = "<!-- rankings:start -->"
+END = "<!-- rankings:end -->"
 
 
-def generate_dashboard_data(csv_file, processed_file, output_dir):
-    """
-    Generate optimized data files for the dashboard:
-    1. dashboard.json - Essential stats + top 100 packages (~3.7KB)
-    2. search_optimized.json - Minimal package names for search (~200KB)
-    """
-    # Read library counts
-    libraries = []
-    with open(csv_file, 'r', encoding='utf-8') as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            libraries.append({
-                'name': row['library'],
-                'count': int(row['count'])
-            })
-    
-    # Read processed repos count
-    total_repos = 0
-    if os.path.exists(processed_file):
-        with open(processed_file, 'r', encoding='utf-8') as f:
-            total_repos = len([line for line in f if line.strip()])
-    
-    # Calculate statistics
-    total_imports = sum(lib['count'] for lib in libraries)
-    unique_packages = len(libraries)
-    
-    # Get actual file modification time for lastUpdated
-    if os.path.exists(csv_file):
-        csv_mod_time = os.path.getmtime(csv_file)
-        last_updated = datetime.fromtimestamp(csv_mod_time).isoformat() + 'Z'
-    else:
-        last_updated = datetime.now().isoformat() + 'Z'
-    
-    # Generate dashboard.json (top 100 + stats)
-    dashboard_data = {
-        'stats': {
-            'totalRepos': total_repos,
-            'totalImports': total_imports,
-            'uniquePackages': unique_packages,
-            'lastUpdated': last_updated,
-            'samplePercent': round((total_repos / 18_000_000) * 100, 3)
-        },
-        'topPackages': libraries[:100]  # Top 100 for charts
+def ranked(rows: list[tuple[str, int, int]]) -> list[list]:
+    result = []
+    previous = None
+    for position, (name, count, files) in enumerate(rows, 1):
+        if count != previous:
+            rank = position
+        result.append([name, count, files, rank])
+        previous = count
+    return result
+
+
+def readme(text: str, rows: list[list], stats: dict) -> str:
+    if (
+        text.count(START) != 1
+        or text.count(END) != 1
+        or text.index(END) < text.index(START)
+    ):
+        raise ValueError("Missing or repeated README markers")
+    total = stats["totalRepos"]
+    lines = [
+        f'Latest scan date {stats["lastDate"]}. The denominator is {total:,} '
+        f'distinct repositories. Of these, {stats["historicalUnknown"]:,} have '
+        "no historical import records and an unknown scan outcome.",
+        "",
+        "| Rank | Import name | Repositories | Share of repositories | Files |",
+        "|---:|:---|---:|---:|---:|",
+    ]
+    for name, n, files, rank in rows[:10]:
+        lines.append(f"| {rank} | `{name}` | {n:,} | {n/total:.2%} | {files:,} |")
+    return (
+        text.split(START)[0]
+        + START
+        + "\n\n"
+        + "\n".join(lines)
+        + "\n\n"
+        + END
+        + text.split(END)[1]
+    )
+
+
+def outputs(root: Path) -> dict[Path, str]:
+    counts, stats = count_libraries(root / "data")
+    rows = ranked(counts)
+    stream = io.StringIO()
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow(["library", "count", "file_count", "rank"])
+    writer.writerows(rows)
+    snapshot = json.dumps(
+        {"stats": stats, "rows": rows}, separators=(",", ":"), ensure_ascii=False
+    )
+    source = root / "README.md"
+    return {
+        root / "data/library_counts.csv": stream.getvalue(),
+        root / "docs/data/dashboard.json": snapshot + "\n",
+        source: readme(source.read_text(encoding="utf-8"), rows, stats),
     }
-    
-    # Generate search_optimized.json (minimal structure for fast loading)
-    search_optimized = {
-        'packages': [lib['name'] for lib in libraries],  # Just package names array
-        'version': last_updated[:10],  # Just date part (2024-12-01)
-        'count': unique_packages
-    }
-    
-    # Write files
-    os.makedirs(output_dir, exist_ok=True)
-    
-    with open(os.path.join(output_dir, 'dashboard.json'), 'w') as f:
-        json.dump(dashboard_data, f, separators=(',', ':'))  # Compact format
-    
-    with open(os.path.join(output_dir, 'search_optimized.json'), 'w') as f:
-        json.dump(search_optimized, f, separators=(',', ':'))  # Compact format
-    
-    print(f"Generated dashboard.json: {len(json.dumps(dashboard_data))} bytes")
-    print(f"Generated search_optimized.json: {len(json.dumps(search_optimized))} bytes")
-    print(f"Total packages: {unique_packages}")
-    print(f"Original CSV size: {os.path.getsize(csv_file)} bytes")
+
+
+def build(root: Path, check: bool) -> None:
+    for path, text in outputs(root).items():
+        if check:
+            if path.read_bytes() != text.encode():
+                raise ValueError(f"Regenerate {path} with make build")
+        else:
+            path.parent.mkdir(exist_ok=True, parents=True)
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as dest:
+                dest.write(text.encode())
+            os.chmod(dest.name, 0o644)
+            os.replace(dest.name, path)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Generate optimized dashboard data")
-    parser.add_argument("--csv", type=str, default="data/library_counts.csv", 
-                        help="Path to library counts CSV")
-    parser.add_argument("--processed", type=str, default="data/processed_repos.txt", 
-                        help="Path to processed repos file")
-    parser.add_argument("--output", type=str, default="data", 
-                        help="Output directory")
-    
-    args = parser.parse_args()
-    
-    generate_dashboard_data(args.csv, args.processed, args.output)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    build(ROOT, parser.parse_args().check)

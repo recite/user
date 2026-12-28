@@ -1,5 +1,5 @@
--- Cost-Effective BigQuery Implementation for Random Python Repository Sampling
--- This query returns ALL Python repositories found in the sample
+-- Sample events by UTC hour, retaining repositories with a Python label
+-- in a separate sample from January 1, 2023. A repository can appear repeatedly.
 
 -- Define parameters
 DECLARE hours_to_sample INT64 DEFAULT 10; -- Number of random hours to sample
@@ -9,7 +9,7 @@ DECLARE years_back INT64 DEFAULT 10; -- How many years to look back
 -- Create a table of random dates and hours to sample from
 CREATE TEMP TABLE random_dates AS (
   SELECT 
-    FORMAT_DATE('%Y%m%d', DATE_SUB(CURRENT_DATE(), INTERVAL CAST(FLOOR(RAND() * (365 * years_back)) AS INT64) DAY)) AS day,
+    FORMAT_DATE('%Y%m%d', DATE_SUB(DATE_SUB(CURRENT_DATE(), INTERVAL 2 DAY), INTERVAL CAST(FLOOR(RAND() * (365 * years_back)) AS INT64) DAY)) AS day,
     CAST(FLOOR(RAND() * 24) AS INT64) AS hour
   FROM 
     UNNEST(GENERATE_ARRAY(1, hours_to_sample))
@@ -30,7 +30,7 @@ CREATE TEMP TABLE sampled_repos (
 FOR date_record IN (SELECT * FROM random_dates) DO
   -- Construct the specific table name for this date
   DECLARE table_name STRING;
-  SET table_name = CONCAT('`githubarchive.day.', date_record.day, date_record.hour, '`');
+  SET table_name = CONCAT('`githubarchive.day.', date_record.day, '`');
   
   -- Execute a dynamic SQL statement to sample from just this one table
   EXECUTE IMMEDIATE format("""
@@ -46,47 +46,27 @@ FOR date_record IN (SELECT * FROM random_dates) DO
       %s TABLESAMPLE SYSTEM (5 PERCENT)
     WHERE
       (type = 'CreateEvent' OR type = 'PushEvent')
+      AND EXTRACT(HOUR FROM created_at) = %d
     ORDER BY RAND()
     LIMIT %d
-  """, date_record.day, date_record.hour, table_name, repos_per_hour);
+  """, date_record.day, date_record.hour, table_name, date_record.hour, repos_per_hour);
 END FOR;
 
 -- Get language information for repositories
 -- Use a separate temp table to store language info
 CREATE TEMP TABLE repo_languages AS (
-  -- Sample a recent day's data for language information
-  -- This is cheaper than scanning across all days
   WITH language_sources AS (
-    -- First try to get language from PullRequestEvent payloads
     SELECT
       repo.name AS repo_name,
-      JSON_EXTRACT_SCALAR(payload, '$.pull_request.base.repo.language') AS language
-    FROM
-      `githubarchive.day.20230101` TABLESAMPLE SYSTEM (10 PERCENT)
-    WHERE
-      type = 'PullRequestEvent'
-      AND JSON_EXTRACT_SCALAR(payload, '$.pull_request.base.repo.language') IS NOT NULL
-    
-    UNION ALL
-    
-    -- Also try CreateEvent which sometimes has language info
-    SELECT
-      repo.name AS repo_name,
-      JSON_EXTRACT_SCALAR(payload, '$.repository.language') AS language
-    FROM
-      `githubarchive.day.20230101` TABLESAMPLE SYSTEM (10 PERCENT)
-    WHERE
-      type = 'CreateEvent'
-      AND JSON_EXTRACT_SCALAR(payload, '$.repository.language') IS NOT NULL
+      CASE type
+        WHEN 'PullRequestEvent' THEN JSON_VALUE(payload, '$.pull_request.base.repo.language')
+        WHEN 'CreateEvent' THEN JSON_VALUE(payload, '$.repository.language')
+      END AS language
+    FROM `githubarchive.day.20230101` TABLESAMPLE SYSTEM (10 PERCENT)
   )
-  
-  SELECT
-    repo_name,
-    language
-  FROM
-    language_sources
-  GROUP BY
-    repo_name, language
+  SELECT DISTINCT repo_name, language
+  FROM language_sources
+  WHERE language IS NOT NULL
 );
 
 -- Final result - join sampled repos with language info and filter for Python
